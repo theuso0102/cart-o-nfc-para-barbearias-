@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<meta name="robots" content="noindex" />
+	<title>Painel do barbeiro</title>
+	<link rel="stylesheet" href="/static/style.css" />
+	<link rel="apple-touch-icon" href="{{ICON}}" />
+	<meta name="theme-color" content="{{BG}}" />
+	<style>:root { --accent: {{ACCENT}}; --bg: {{BG}}; }</style>
+</head>
+<body>
+	<main>
+		<img class="logo-top hidden" id="logoTop" alt="" />
+		<div class="brand" id="shop">{{SHOP}}</div>
+		<h1>Painel do barbeiro</h1>
+
+		<!-- Login -->
+		<form class="card hidden" id="login">
+			<label for="pin">PIN</label>
+			<input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required />
+			<button type="submit">Entrar</button>
+			<div class="error" id="loginError"></div>
+		</form>
+
+		<!-- Início -->
+		<section class="hidden" id="home">
+			<button id="scanBtn">📷 Escanear cartão do cliente</button>
+			<div class="card hidden" id="scanner">
+				<div id="reader"></div>
+				<button class="secondary" id="stopScan">Cancelar</button>
+			</div>
+
+			<div class="card">
+				<label for="q">Buscar por nome ou telefone</label>
+				<input id="q" autocomplete="off" placeholder="Ex.: João ou 9999" />
+				<div id="results"></div>
+			</div>
+
+			<div class="card">
+				<h2 style="margin-top: 0">Cadastrar cliente no balcão</h2>
+				<form id="newClient">
+					<label for="nName">Nome</label>
+					<input id="nName" required maxlength="60" />
+					<label for="nPhone">Celular com DDD</label>
+					<input id="nPhone" type="tel" inputmode="tel" required />
+					<button type="submit" class="secondary">Cadastrar</button>
+					<div class="error" id="newError"></div>
+				</form>
+			</div>
+
+			<p class="small" id="stats"></p>
+		</section>
+
+		<!-- Cliente -->
+		<section class="hidden" id="client">
+			<div class="card">
+				<div class="small" id="cPhone"></div>
+				<h2 style="margin: 4px 0" id="cName"></h2>
+				<div class="row" style="align-items: baseline">
+					<div class="big" id="cCount"></div>
+					<div style="text-align: right"><span class="badge hidden" id="cReward"></span></div>
+				</div>
+				<div class="stamps" id="cStamps"></div>
+				<div class="small" id="cInfo"></div>
+			</div>
+			<button id="stampBtn">✂ Registrar corte (+1)</button>
+			<button class="secondary hidden" id="redeemBtn">🎁 Resgatar prêmio</button>
+			<div class="row">
+				<a class="btn secondary" id="waBtn" target="_blank" rel="noopener">Enviar link no WhatsApp</a>
+				<button class="danger" id="undoBtn">Desfazer último</button>
+			</div>
+			<button class="secondary" id="backBtn">← Voltar</button>
+		</section>
+	</main>
+	<div class="toast hidden" id="toast"></div>
+
+	<script src="/vendor/html5-qrcode.min.js"></script>
+	<script>
+		const $ = (id) => document.getElementById(id);
+		let shop = {};
+		let current = null;
+		let scanner = null;
+
+		function show(id) {
+			for (const s of ["login", "home", "client"]) $(s).classList.toggle("hidden", s !== id);
+		}
+		function toast(msg, ms = 2500) {
+			const t = $("toast");
+			t.textContent = msg;
+			t.classList.remove("hidden");
+			clearTimeout(t._h);
+			t._h = setTimeout(() => t.classList.add("hidden"), ms);
+		}
+		async function api(path, opts = {}) {
+			const res = await fetch(`/api/painel${path}`, {
+				...opts,
+				headers: { "Content-Type": "application/json" },
+				body: opts.body ? JSON.stringify(opts.body) : undefined,
+			});
+			const data = await res.json().catch(() => ({}));
+			if (res.status === 401 && path !== "/login") {
+				show("login");
+				throw new Error("Faça login.");
+			}
+			if (!res.ok) throw new Error(data.error || "Erro.");
+			return data;
+		}
+		const fmtPhone = (p) => (p.length >= 10 ? `(${p.slice(0, 2)}) ${p.slice(2, -4)}-${p.slice(-4)}` : p);
+
+		async function loadHome() {
+			show("home");
+			const s = await api("/resumo");
+			const on = [s.google && "Google Wallet", s.apple && "Apple Wallet", s.webPush && "avisos no navegador"].filter(Boolean);
+			const warn = on.length ? ` · Ativo: ${on.join(", ")}` : " · Carteiras ainda não configuradas";
+			$("stats").textContent = `${s.clientes} clientes · ${s.cortes} cortes · ${s.premios_resgatados} prêmios resgatados${warn}`;
+		}
+
+		function renderClient(c) {
+			current = c;
+			show("client");
+			$("cName").textContent = c.name;
+			$("cPhone").textContent = fmtPhone(c.phone);
+			$("cCount").textContent = `${c.stamps}/${c.stampsForReward}`;
+			const box = $("cStamps");
+			box.innerHTML = "";
+			for (let i = 0; i < c.stampsForReward; i++) {
+				const s = document.createElement("div");
+				s.className = "stamp" + (i < c.stamps ? " on" : "");
+				s.textContent = "✂";
+				box.appendChild(s);
+			}
+			const has = c.rewardsAvailable > 0;
+			$("cReward").classList.toggle("hidden", !has);
+			$("cReward").textContent = `${c.rewardsAvailable} prêmio${c.rewardsAvailable > 1 ? "s" : ""}`;
+			$("redeemBtn").classList.toggle("hidden", !has);
+			const last = c.lastVisitAt ? new Date(c.lastVisitAt).toLocaleDateString("pt-BR") : "nunca";
+			$("cInfo").textContent = `Total de cortes: ${c.totalVisits} · Último: ${last}`;
+			const msg = `Olá, ${c.name.split(" ")[0]}! Aqui está seu cartão fidelidade da ${shop.name}: ${c.cardUrl}`;
+			$("waBtn").href = `https://wa.me/55${c.phone.replace(/^55(?=\d{10,11}$)/, "")}?text=${encodeURIComponent(msg)}`;
+		}
+
+		async function openClient(serial) {
+			try {
+				renderClient(await api(`/clientes/${encodeURIComponent(serial)}`));
+			} catch (e) {
+				toast(e.message);
+			}
+		}
+
+		async function action(path, btn, okMsg) {
+			btn.disabled = true;
+			try {
+				const c = await api(`/clientes/${current.serial}/${path}`, { method: "POST" });
+				renderClient(c);
+				toast(okMsg(c), 3500);
+			} catch (e) {
+				toast(e.message);
+			} finally {
+				btn.disabled = false;
+			}
+		}
+
+		// ---- Login ----
+		$("login").addEventListener("submit", async (e) => {
+			e.preventDefault();
+			$("loginError").textContent = "";
+			try {
+				await api("/login", { method: "POST", body: { pin: $("pin").value } });
+				$("pin").value = "";
+				loadHome();
+			} catch (ex) {
+				$("loginError").textContent = ex.message;
+			}
+		});
+
+		// ---- Scanner ----
+		$("scanBtn").addEventListener("click", async () => {
+			$("scanner").classList.remove("hidden");
+			scanner = new Html5Qrcode("reader");
+			try {
+				await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 240 }, async (text) => {
+					await stopScan();
+					openClient(text.trim());
+				});
+			} catch (e) {
+				toast("Não consegui abrir a câmera. Libere o acesso à câmera no navegador.");
+				stopScan();
+			}
+		});
+		async function stopScan() {
+			if (scanner) {
+				try { await scanner.stop(); } catch {}
+				scanner.clear();
+				scanner = null;
+			}
+			$("scanner").classList.add("hidden");
+		}
+		$("stopScan").addEventListener("click", stopScan);
+
+		// ---- Busca ----
+		let searchTimer;
+		$("q").addEventListener("input", () => {
+			clearTimeout(searchTimer);
+			searchTimer = setTimeout(async () => {
+				const list = await api(`/clientes?q=${encodeURIComponent($("q").value)}`).catch(() => []);
+				const box = $("results");
+				box.innerHTML = "";
+				for (const c of list) {
+					const row = document.createElement("div");
+					row.className = "list-item";
+					const left = document.createElement("div");
+					left.innerHTML = "<div></div><div class='small'></div>";
+					left.children[0].textContent = c.name;
+					left.children[1].textContent = fmtPhone(c.phone);
+					const right = document.createElement("div");
+					right.className = "small";
+					right.textContent = `${c.stamps}/${c.stampsForReward}`;
+					row.append(left, right);
+					row.addEventListener("click", () => renderClient(c));
+					box.appendChild(row);
+				}
+			}, 250);
+		});
+
+		// ---- Cadastro no balcão ----
+		$("newClient").addEventListener("submit", async (e) => {
+			e.preventDefault();
+			$("newError").textContent = "";
+			try {
+				const c = await api("/clientes", { method: "POST", body: { name: $("nName").value, phone: $("nPhone").value } });
+				e.target.reset();
+				renderClient(c);
+				toast(c.existing ? "Esse telefone já tinha cartão." : "Cliente cadastrado! Envie o link no WhatsApp.");
+			} catch (ex) {
+				$("newError").textContent = ex.message;
+			}
+		});
+
+		// ---- Ações do cliente ----
+		$("stampBtn").addEventListener("click", (e) =>
+			action("carimbo", e.currentTarget, (c) =>
+				c.earnedReward ? "🎉 Cartão completo! Prêmio liberado." : `Corte registrado: ${c.stamps}/${c.stampsForReward}`,
+			),
+		);
+		$("redeemBtn").addEventListener("click", (e) => {
+			if (confirm(`Resgatar o prêmio de ${current.name}?`)) action("resgatar", e.currentTarget, () => "Prêmio resgatado.");
+		});
+		$("undoBtn").addEventListener("click", (e) => {
+			if (confirm("Desfazer o último corte registrado?")) action("desfazer", e.currentTarget, (c) => (c.changed ? "Corte desfeito." : "Nada para desfazer."));
+		});
+		$("backBtn").addEventListener("click", () => {
+			current = null;
+			loadHome();
+		});
+
+		fetch("/api/loja").then((r) => r.json()).then((s) => {
+			shop = s;
+			$("shop").textContent = s.name;
+			if (s.logoUrl) {
+				$("logoTop").src = s.logoUrl;
+				$("logoTop").classList.remove("hidden");
+			}
+		});
+		loadHome().catch(() => show("login"));
+	</script>
+</body>
+</html>

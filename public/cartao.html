@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<meta name="robots" content="noindex" />
+	<meta name="theme-color" content="{{BG}}" />
+	<meta name="apple-mobile-web-app-capable" content="yes" />
+	<meta name="mobile-web-app-capable" content="yes" />
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+	<meta name="apple-mobile-web-app-title" content="{{SHOP}}" />
+	<link rel="manifest" href="{{MANIFEST}}" />
+	<link rel="apple-touch-icon" href="{{ICON}}" />
+	<title>Cartão fidelidade · {{SHOP}}</title>
+	<link rel="stylesheet" href="/static/style.css" />
+	<style>:root { --accent: {{ACCENT}}; --bg: {{BG}}; }</style>
+</head>
+<body>
+	<main>
+		<h1 id="hello">Seu cartão</h1>
+		<p id="sub">A cada corte, mostre o QR code ao barbeiro. O cartão atualiza sozinho.</p>
+
+		<!-- Cartão -->
+		<div class="pass" id="pass">
+			<div class="pass-head">
+				<img id="logo" class="hidden" alt="" />
+				<div class="pass-name" id="shopName">{{SHOP}}</div>
+				<div class="pass-right">
+					<div class="pass-label">Faltam</div>
+					<div class="pass-value" id="left">-</div>
+				</div>
+			</div>
+			<div class="stamps" id="stamps"></div>
+			<div class="pass-foot">
+				<div>
+					<div class="pass-label">Cliente</div>
+					<div class="pass-value" id="clientName">-</div>
+				</div>
+				<div style="text-align: right">
+					<div class="pass-label">Prêmio</div>
+					<div class="pass-value" id="reward">-</div>
+				</div>
+			</div>
+			<div class="pass-qr"><img id="qr" alt="QR code do cartão" /></div>
+			<div class="pass-qr-caption">Mostre ao barbeiro</div>
+		</div>
+
+		<!-- Carteiras digitais -->
+		<a class="btn wallet hidden" id="apple">Adicionar à Apple Wallet</a>
+		<a class="btn wallet hidden" id="google">Adicionar ao Google Wallet</a>
+
+		<!-- iPhone sem Apple Wallet: salvar na tela inicial -->
+		<div class="card hidden" id="install">
+			<h2 style="margin-top: 0">Salve o cartão no seu iPhone</h2>
+			<ol class="steps">
+				<li>Toque em <b>Compartilhar</b>
+					<svg class="share-icon" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1v11M4 5l4-4 4 4M3 8H1.5v9h13V8H13"/></svg>
+					na barra do Safari</li>
+				<li>Escolha <b>Adicionar à Tela de Início</b></li>
+				<li>Abra o cartão pelo ícone e toque em <b>Ativar avisos</b></li>
+			</ol>
+		</div>
+
+		<button class="secondary hidden" id="notify">🔔 Ativar avisos</button>
+		<p class="small center hidden" id="notifyOk">Avisos ativados. Você vai ser avisado a cada corte.</p>
+
+		<div class="card" id="infoCard">
+			<div class="small" id="rules"></div>
+			<div class="small" id="contact" style="margin-top: 8px"></div>
+		</div>
+	</main>
+	<script>
+		const $ = (id) => document.getElementById(id);
+		const serial = location.pathname.split("/").filter(Boolean)[1];
+		const ua = navigator.userAgent;
+		const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+		const isAndroid = /Android/.test(ua);
+		const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+		let shop;
+
+		const b64ToBytes = (b64) => {
+			const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+			return Uint8Array.from(s, (ch) => ch.charCodeAt(0));
+		};
+
+		async function load() {
+			const res = await fetch(`/api/cartao/${serial}`, { cache: "no-store" });
+			if (!res.ok) {
+				document.querySelector("main").innerHTML = "<h1>Cartão não encontrado</h1><p>Confira o link ou fale com a barbearia.</p>";
+				return;
+			}
+			const c = await res.json();
+			$("hello").textContent = `Olá, ${c.name.split(" ")[0]}!`;
+			$("clientName").textContent = c.name;
+			$("left").textContent = `${c.stampsForReward - c.stamps}`;
+			$("reward").textContent = c.rewardsAvailable > 0 ? `${c.rewardsAvailable}x liberado!` : shop.rewardText;
+			const box = $("stamps");
+			box.innerHTML = "";
+			for (let i = 0; i < c.stampsForReward; i++) {
+				const s = document.createElement("div");
+				s.className = "stamp" + (i < c.stamps ? " on" : "");
+				s.textContent = "✂";
+				box.appendChild(s);
+			}
+			if (c.rewardsAvailable > 0) $("sub").textContent = `🎉 Você ganhou: ${shop.rewardText}! Mostre o cartão no próximo corte.`;
+		}
+
+		async function setupNotify() {
+			const supported = "serviceWorker" in navigator && "PushManager" in window && shop.webPushKey;
+			if (!supported) return;
+			const reg = await navigator.serviceWorker.register("/sw.js");
+			const existing = await reg.pushManager.getSubscription();
+			if (existing && Notification.permission === "granted") {
+				$("notifyOk").classList.remove("hidden");
+				return;
+			}
+			// No iPhone os avisos só funcionam com o cartão aberto pela tela inicial.
+			if (isIOS && !standalone) return;
+			$("notify").classList.remove("hidden");
+			$("notify").addEventListener("click", async () => {
+				try {
+					const perm = await Notification.requestPermission();
+					if (perm !== "granted") throw new Error("Permissão negada.");
+					const sub = await reg.pushManager.subscribe({
+						userVisibleOnly: true,
+						applicationServerKey: b64ToBytes(shop.webPushKey),
+					});
+					const r = await fetch(`/api/cartao/${serial}/avisos`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ subscription: sub.toJSON() }),
+					});
+					if (!r.ok) throw new Error();
+					$("notify").classList.add("hidden");
+					$("notifyOk").classList.remove("hidden");
+				} catch {
+					alert("Não deu para ativar os avisos. Confira as permissões de notificação do celular.");
+				}
+			});
+		}
+
+		fetch("/api/loja").then((r) => r.json()).then(async (s) => {
+			shop = s;
+			const pass = $("pass");
+			pass.style.setProperty("--card-bg", s.colors.card);
+			pass.style.setProperty("--card-fg", s.colors.cardText);
+			if (s.logoUrl) {
+				$("logo").src = s.logoUrl;
+				$("logo").classList.remove("hidden");
+				$("shopName").classList.add("hidden");
+			}
+			$("rules").textContent = `A cada ${s.stampsForReward} cortes você ganha: ${s.rewardText}.`;
+			$("contact").textContent = [s.address, s.phone, s.instagram].filter(Boolean).join(" · ");
+			$("qr").src = `/cartao/${serial}/qr.svg`;
+
+			$("apple").href = `/cartao/${serial}/apple.pkpass`;
+			$("google").href = `/cartao/${serial}/google`;
+			if (s.apple && !isAndroid) $("apple").classList.remove("hidden");
+			if (s.google && !isIOS) $("google").classList.remove("hidden");
+			if (isIOS && !s.apple && !standalone) $("install").classList.remove("hidden");
+
+			await load();
+			setupNotify();
+		});
+
+		// Atualiza os carimbos quando o cliente volta para o cartão.
+		document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && shop && load());
+	</script>
+</body>
+</html>

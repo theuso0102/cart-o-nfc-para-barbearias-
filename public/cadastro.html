@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<title>Cartão fidelidade · {{SHOP}}</title>
+	<link rel="stylesheet" href="/static/style.css" />
+	<link rel="apple-touch-icon" href="{{ICON}}" />
+	<meta name="theme-color" content="{{BG}}" />
+	<style>:root { --accent: {{ACCENT}}; --bg: {{BG}}; }</style>
+</head>
+<body>
+	<main>
+		<img class="logo-top hidden" id="logoTop" alt="" />
+		<div class="brand" id="shop">{{SHOP}}</div>
+		<h1>Seu cartão fidelidade</h1>
+		<p id="pitch">Junte cortes e ganhe prêmio. O cartão fica na carteira do seu celular.</p>
+
+		<form class="card" id="form" autocomplete="on">
+			<label for="name">Seu nome</label>
+			<input id="name" name="name" autocomplete="name" required maxlength="60" />
+			<label for="phone">Celular com DDD</label>
+			<input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(41) 99999-9999" required />
+			<button type="submit" id="submit">Criar meu cartão</button>
+			<div class="error" id="error"></div>
+		</form>
+		<p class="small">Usamos seu nome e telefone só para o cartão fidelidade.</p>
+	</main>
+	<script>
+		fetch("/api/loja").then((r) => r.json()).then((s) => {
+			document.getElementById("shop").textContent = s.name;
+			if (s.logoUrl) {
+				const l = document.getElementById("logoTop");
+				l.src = s.logoUrl;
+				l.classList.remove("hidden");
+			}
+			document.title = `Cartão fidelidade · ${s.name}`;
+			document.getElementById("pitch").textContent =
+				`A cada ${s.stampsForReward} cortes você ganha: ${s.rewardText}. O cartão fica na carteira do seu celular.`;
+		});
+
+		const phone = document.getElementById("phone");
+		phone.addEventListener("input", () => {
+			const d = phone.value.replace(/\D/g, "").slice(0, 11);
+			phone.value = d.length > 6 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}`
+				: d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d;
+		});
+
+		document.getElementById("form").addEventListener("submit", async (e) => {
+			e.preventDefault();
+			const btn = document.getElementById("submit");
+			const err = document.getElementById("error");
+			err.textContent = "";
+			btn.disabled = true;
+			try {
+				const res = await fetch("/api/cadastro", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ name: e.target.name.value, phone: phone.value }),
+				});
+				const data = await res.json();
+				if (!res.ok) throw new Error(data.error || "Não deu certo. Tente de novo.");
+				location.href = `/cartao/${data.serial}`;
+			} catch (ex) {
+				err.textContent = ex.message;
+				btn.disabled = false;
+			}
+		});
+	</script>
+</body>
+</html>
