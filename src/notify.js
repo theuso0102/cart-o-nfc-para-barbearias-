@@ -13,7 +13,7 @@ export const adapters = { apple, google, webpush };
  * Erros são só registrados: o carimbo já foi salvo no banco e o cartão se
  * atualiza na próxima sincronização.
  */
-export async function syncClient(client, notify) {
+export async function syncClient(client, company, notify) {
 	const result = {};
 	const jobs = [];
 	if (appleEnabled()) {
@@ -30,7 +30,7 @@ export async function syncClient(client, notify) {
 	if (googleEnabled()) {
 		jobs.push(
 			adapters.google
-				.updateObject(client, notify)
+				.updateObject(client, company, notify)
 				.then((r) => (result.google = r))
 				.catch((e) => {
 					console.error("[google]", e.message);
@@ -41,7 +41,7 @@ export async function syncClient(client, notify) {
 	if (notify && webPushEnabled()) {
 		jobs.push(
 			adapters.webpush
-				.notify(client, notify)
+				.notify(client, company, notify)
 				.then((r) => (result.web = r))
 				.catch((e) => {
 					console.error("[webpush]", e.message);

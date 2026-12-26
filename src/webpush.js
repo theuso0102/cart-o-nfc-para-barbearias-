@@ -11,11 +11,11 @@ function init() {
 }
 
 /** Manda um aviso para todos os navegadores em que o cliente ativou os avisos. */
-export async function notify(client, { header, body }) {
+export async function notify(client, company, { header, body }) {
 	const subs = db.webPushSubscriptions(client.serial);
 	if (!subs.length) return { sent: 0 };
 	init();
-	const payload = JSON.stringify({ title: header, body, url: `/cartao/${client.serial}` });
+	const payload = JSON.stringify({ title: header, body, url: `/cartao/${client.serial}`, icon: `/e/${company.slug}/imagem/icone.png` });
 	let sent = 0;
 	await Promise.all(
 		subs.map(async (s) => {

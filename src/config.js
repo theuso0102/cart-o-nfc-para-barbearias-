@@ -18,49 +18,22 @@ if (fs.existsSync(envFile)) {
 const env = (k, d) => process.env[k] ?? d;
 const resolvePath = (p) => (p ? path.resolve(ROOT, p) : undefined);
 
+const publicUrl = env("PUBLIC_URL", "http://localhost:3000").replace(/\/$/, "");
+
 export const config = {
 	port: Number(env("PORT", 3000)),
 	// URL pública HTTPS do servidor (a Apple e o Google precisam alcançá-la).
-	publicUrl: env("PUBLIC_URL", "http://localhost:3000").replace(/\/$/, ""),
-	dbPath: resolvePath(env("DB_PATH", "data/fidelidade.db")),
+	publicUrl,
+	dbPath: resolvePath(env("DB_PATH", "data/cartoes.db")),
+	// Quantos proxies ficam na frente do servidor (Railway, Render e Fly.io usam 1).
+	trustProxy: Number(env("TRUST_PROXY", publicUrl.startsWith("https") ? 1 : 0)),
 
-	shop: {
-		name: env("SHOP_NAME", "Barbearia"),
-		stampsForReward: Number(env("STAMPS_FOR_REWARD", 10)),
-		rewardText: env("REWARD_TEXT", "Corte grátis"),
-		backgroundColor: env("PASS_BG_COLOR", "#1c1c1e"),
-		foregroundColor: env("PASS_FG_COLOR", "#ffffff"),
-		labelColor: env("PASS_LABEL_COLOR", "#c8a165"),
-		address: env("SHOP_ADDRESS", ""),
-		phone: env("SHOP_PHONE", ""),
-		instagram: env("SHOP_INSTAGRAM", ""),
-		// Localização da barbearia: faz o cartão aparecer na tela bloqueada por perto.
-		latitude: env("SHOP_LAT") ? Number(env("SHOP_LAT")) : undefined,
-		longitude: env("SHOP_LNG") ? Number(env("SHOP_LNG")) : undefined,
-		// Cor de destaque do site e do cartão web (botões, carimbos).
-		accentColor: env("BRAND_ACCENT_COLOR", env("PASS_LABEL_COLOR", "#c8a165")),
-		// Cor de fundo do site.
-		siteBackground: env("BRAND_SITE_BG", "#111113"),
-		slogan: env("SHOP_SLOGAN", ""),
-		nearbyText: env("SHOP_NEARBY_TEXT", "Você está perto da barbearia. Bora dar um trato no visual?"),
-	},
+	// Senha de quem cria as empresas em /admin.
+	adminPassword: env("ADMIN_PASSWORD", ""),
+	sessionSecret: env("SESSION_SECRET", ""),
 
-	staff: {
-		// PIN que o barbeiro digita para entrar no painel.
-		pin: env("STAFF_PIN", ""),
-		sessionSecret: env("SESSION_SECRET", ""),
-	},
-
-	reminders: {
-		// Depois de quantos dias sem corte o cliente recebe lembrete (0 desliga).
-		days: Number(env("REMINDER_DAYS", 21)),
-		message: env(
-			"REMINDER_MESSAGE",
-			"Faz {dias} dias do seu último corte. Que tal marcar o próximo?",
-		),
-		// Hora do dia (0-23, horário do servidor) em que os lembretes são enviados.
-		hour: Number(env("REMINDER_HOUR", 10)),
-	},
+	// Hora do dia (0-23, horário do servidor) em que os lembretes são enviados.
+	reminderHour: Number(env("REMINDER_HOUR", 10)),
 
 	apple: {
 		passTypeIdentifier: env("APPLE_PASS_TYPE_ID", ""),
@@ -83,8 +56,6 @@ export const config = {
 		issuerId: env("GOOGLE_ISSUER_ID", ""),
 		serviceAccountPath: resolvePath(env("GOOGLE_SERVICE_ACCOUNT", "certs/google-service-account.json")),
 		classSuffix: env("GOOGLE_CLASS_SUFFIX", "fidelidade"),
-		// Logo precisa estar numa URL pública (o Google baixa a imagem).
-		logoUrl: env("GOOGLE_LOGO_URL", ""),
 	},
 };
 
@@ -106,9 +77,4 @@ export function googleEnabled() {
 
 export function webPushEnabled() {
 	return Boolean(config.webPush.publicKey && config.webPush.privateKey);
-}
-
-/** Logo da barbearia para o site: public/brand/logo.png, se existir. */
-export function siteLogoUrl() {
-	return fs.existsSync(path.join(ROOT, "public", "brand", "logo.png")) ? "/static/brand/logo.png" : null;
 }

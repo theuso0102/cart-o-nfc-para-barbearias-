@@ -12,38 +12,17 @@
 	<link rel="manifest" href="{{MANIFEST}}" />
 	<link rel="apple-touch-icon" href="{{ICON}}" />
 	<title>Cartão fidelidade · {{SHOP}}</title>
+	<link rel="icon" href="{{ICON}}" />
 	<link rel="stylesheet" href="/static/style.css" />
-	<style>:root { --accent: {{ACCENT}}; --bg: {{BG}}; }</style>
+	<style>:root { --accent: {{ACCENT}}; --on-accent: {{ON_ACCENT}}; --bg: {{BG}}; --card-bg: {{CARD}}; --card-fg: {{CARD_TEXT}}; --card-accent: {{CARD_ACCENT}}; }</style>
 </head>
 <body>
 	<main>
 		<h1 id="hello">Seu cartão</h1>
-		<p id="sub">A cada corte, mostre o QR code ao barbeiro. O cartão atualiza sozinho.</p>
+		<p id="sub">Mostre o QR code ao {{STAFF}} em cada visita. O cartão atualiza sozinho.</p>
 
 		<!-- Cartão -->
-		<div class="pass" id="pass">
-			<div class="pass-head">
-				<img id="logo" class="hidden" alt="" />
-				<div class="pass-name" id="shopName">{{SHOP}}</div>
-				<div class="pass-right">
-					<div class="pass-label">Faltam</div>
-					<div class="pass-value" id="left">-</div>
-				</div>
-			</div>
-			<div class="stamps" id="stamps"></div>
-			<div class="pass-foot">
-				<div>
-					<div class="pass-label">Cliente</div>
-					<div class="pass-value" id="clientName">-</div>
-				</div>
-				<div style="text-align: right">
-					<div class="pass-label">Prêmio</div>
-					<div class="pass-value" id="reward">-</div>
-				</div>
-			</div>
-			<div class="pass-qr"><img id="qr" alt="QR code do cartão" /></div>
-			<div class="pass-qr-caption">Mostre ao barbeiro</div>
-		</div>
+		<div id="pass"></div>
 
 		<!-- Carteiras digitais -->
 		<a class="btn wallet hidden" id="apple">Adicionar à Apple Wallet</a>
@@ -62,13 +41,14 @@
 		</div>
 
 		<button class="secondary hidden" id="notify">🔔 Ativar avisos</button>
-		<p class="small center hidden" id="notifyOk">Avisos ativados. Você vai ser avisado a cada corte.</p>
+		<p class="small center hidden" id="notifyOk">Avisos ativados. Você vai ser avisado a cada carimbo.</p>
 
 		<div class="card" id="infoCard">
 			<div class="small" id="rules"></div>
 			<div class="small" id="contact" style="margin-top: 8px"></div>
 		</div>
 	</main>
+	<script src="/static/cartao.js"></script>
 	<script>
 		const $ = (id) => document.getElementById(id);
 		const serial = location.pathname.split("/").filter(Boolean)[1];
@@ -84,25 +64,13 @@
 		};
 
 		async function load() {
-			const res = await fetch(`/api/cartao/${serial}`, { cache: "no-store" });
-			if (!res.ok) {
-				document.querySelector("main").innerHTML = "<h1>Cartão não encontrado</h1><p>Confira o link ou fale com a barbearia.</p>";
-				return;
-			}
-			const c = await res.json();
+			const res = await fetch(`/cartao/${serial}/dados`, { cache: "no-store" });
+			if (!res.ok) throw new Error("Cartão não encontrado.");
+			const { client: c, company } = await res.json();
+			shop = company;
 			$("hello").textContent = `Olá, ${c.name.split(" ")[0]}!`;
-			$("clientName").textContent = c.name;
-			$("left").textContent = `${c.stampsForReward - c.stamps}`;
-			$("reward").textContent = c.rewardsAvailable > 0 ? `${c.rewardsAvailable}x liberado!` : shop.rewardText;
-			const box = $("stamps");
-			box.innerHTML = "";
-			for (let i = 0; i < c.stampsForReward; i++) {
-				const s = document.createElement("div");
-				s.className = "stamp" + (i < c.stamps ? " on" : "");
-				s.textContent = "✂";
-				box.appendChild(s);
-			}
-			if (c.rewardsAvailable > 0) $("sub").textContent = `🎉 Você ganhou: ${shop.rewardText}! Mostre o cartão no próximo corte.`;
+			renderPass($("pass"), company, c, `/cartao/${serial}/qr.svg`);
+			if (c.rewardsAvailable > 0) $("sub").textContent = `🎉 Você ganhou: ${company.rewardText}! Mostre o cartão na próxima visita.`;
 		}
 
 		async function setupNotify() {
@@ -125,7 +93,7 @@
 						userVisibleOnly: true,
 						applicationServerKey: b64ToBytes(shop.webPushKey),
 					});
-					const r = await fetch(`/api/cartao/${serial}/avisos`, {
+					const r = await fetch(`/cartao/${serial}/avisos`, {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify({ subscription: sub.toJSON() }),
@@ -139,19 +107,10 @@
 			});
 		}
 
-		fetch("/api/loja").then((r) => r.json()).then(async (s) => {
-			shop = s;
-			const pass = $("pass");
-			pass.style.setProperty("--card-bg", s.colors.card);
-			pass.style.setProperty("--card-fg", s.colors.cardText);
-			if (s.logoUrl) {
-				$("logo").src = s.logoUrl;
-				$("logo").classList.remove("hidden");
-				$("shopName").classList.add("hidden");
-			}
-			$("rules").textContent = `A cada ${s.stampsForReward} cortes você ganha: ${s.rewardText}.`;
+		load().then(() => {
+			const s = shop;
+			$("rules").textContent = `A cada ${s.stampsForReward} ${s.terms.many} você ganha: ${s.rewardText}.`;
 			$("contact").textContent = [s.address, s.phone, s.instagram].filter(Boolean).join(" · ");
-			$("qr").src = `/cartao/${serial}/qr.svg`;
 
 			$("apple").href = `/cartao/${serial}/apple.pkpass`;
 			$("google").href = `/cartao/${serial}/google`;
@@ -159,12 +118,11 @@
 			if (s.google && !isIOS) $("google").classList.remove("hidden");
 			if (isIOS && !s.apple && !standalone) $("install").classList.remove("hidden");
 
-			await load();
 			setupNotify();
 		});
 
 		// Atualiza os carimbos quando o cliente volta para o cartão.
-		document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && shop && load());
+		document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && shop && load().catch(() => {}));
 	</script>
 </body>
 </html>

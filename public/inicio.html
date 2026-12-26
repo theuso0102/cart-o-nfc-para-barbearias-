@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<meta name="description" content="Envie a logo da empresa e receba um cartão fidelidade digital pronto, com QR code e painel." />
+	<meta name="theme-color" content="{{BG}}" />
+	<title>Cartão fidelidade digital para a sua empresa</title>
+	<link rel="icon" href="{{ICON}}" />
+	<link rel="stylesheet" href="/static/style.css" />
+	<style>:root { --accent: {{ACCENT}}; --on-accent: {{ON_ACCENT}}; --bg: {{BG}}; }</style>
+</head>
+<body>
+	<main class="wide">
+		<div class="cols">
+			<div>
+				<div class="brand">Cartão fidelidade digital</div>
+				<h1>Envie a logo. O cartão sai pronto.</h1>
+				<p>O cliente guarda o cartão no celular e junta carimbos a cada visita. Quem atende só escaneia o QR code.</p>
+				<div class="card">
+					<ol class="steps">
+						<li>O admin cadastra a empresa e envia a logo. As cores do cartão saem dela.</li>
+						<li>A empresa coloca a etiqueta com NFC e QR code no balcão.</li>
+						<li>O cliente encosta o celular, faz o cadastro e guarda o cartão.</li>
+						<li>A cada visita, o atendente soma um carimbo e o cartão atualiza sozinho.</li>
+					</ol>
+				</div>
+				<a class="btn" href="/admin">Entrar como admin</a>
+			</div>
+			<div id="demo" aria-hidden="true"></div>
+		</div>
+	</main>
+	<script src="/static/cartao.js"></script>
+	<script>
+		renderPass(
+			document.getElementById("demo"),
+			{ name: "Sua empresa", rewardText: "Café grátis", colors: { card: "#1b3a2f", text: "#ffffff", accent: "#e9c58b" }, terms: { icon: "☕" } },
+			{ name: "Seu cliente", stamps: 7, stampsForReward: 10, rewardsAvailable: 0 },
+		);
+	</script>
+</body>
+</html>

@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+	<meta name="robots" content="noindex" />
+	<meta name="theme-color" content="{{BG}}" />
+	<title>Admin · Cartão fidelidade</title>
+	<link rel="icon" href="{{ICON}}" />
+	<link rel="stylesheet" href="/static/style.css" />
+	<style>:root { --accent: {{ACCENT}}; --on-accent: {{ON_ACCENT}}; --bg: {{BG}}; }</style>
+</head>
+<body>
+	<main id="main">
+		<!-- Login -->
+		<form class="hidden" id="login">
+			<div class="brand">Cartão fidelidade</div>
+			<h1>Acesso admin</h1>
+			<div class="card">
+				<label for="password">Senha</label>
+				<input id="password" type="password" autocomplete="current-password" required />
+				<button type="submit">Entrar</button>
+				<div class="error" id="loginError" role="alert"></div>
+			</div>
+		</form>
+
+		<!-- Lista de empresas -->
+		<section class="hidden" id="list">
+			<div class="topbar">
+				<h1>Empresas</h1>
+				<button class="secondary" id="logout">Sair</button>
+			</div>
+			<button id="new">Criar cartão de uma empresa</button>
+			<div class="card" id="companies"></div>
+		</section>
+
+		<!-- Criar ou editar -->
+		<section class="hidden" id="editor">
+			<h1 id="editorTitle"></h1>
+			<div class="cols">
+				<form class="card" id="form">
+					<label class="drop" id="drop">
+						<b id="dropText">Envie a logo da empresa</b>
+						<div class="small">PNG, JPG, WebP ou SVG, até 5 MB</div>
+						<input type="file" id="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
+					</label>
+					<div class="error" id="logoError" role="alert"></div>
+
+					<label for="name">Nome da empresa</label>
+					<input id="name" name="name" required minlength="2" maxlength="60" />
+					<label for="segment">Ramo</label>
+					<select id="segment" name="segment"></select>
+					<div class="two">
+						<div>
+							<label for="stampsForReward">Carimbos para o prêmio</label>
+							<input id="stampsForReward" name="stampsForReward" type="number" min="2" max="20" required />
+						</div>
+						<div>
+							<label for="rewardText">Prêmio</label>
+							<input id="rewardText" name="rewardText" required maxlength="40" placeholder="Ex.: Corte grátis" />
+						</div>
+						<div>
+							<label for="cardColor">Cor do cartão</label>
+							<input id="cardColor" name="cardColor" type="color" />
+						</div>
+						<div>
+							<label for="accentColor">Cor de destaque</label>
+							<input id="accentColor" name="accentColor" type="color" />
+						</div>
+					</div>
+					<label for="pin">PIN do painel da empresa</label>
+					<input id="pin" name="pin" inputmode="numeric" pattern="\d{4,8}" title="De 4 a 8 números" autocomplete="off" />
+					<div class="small" id="pinHelp" style="margin-top: 6px"></div>
+
+					<details>
+						<summary>Contato, localização e lembrete (opcional)</summary>
+						<label for="address">Endereço</label>
+						<input id="address" name="address" maxlength="120" />
+						<div class="two">
+							<div>
+								<label for="phone">Telefone ou WhatsApp</label>
+								<input id="phone" name="phone" maxlength="30" />
+							</div>
+							<div>
+								<label for="instagram">Instagram</label>
+								<input id="instagram" name="instagram" maxlength="40" placeholder="@empresa" />
+							</div>
+							<div>
+								<label for="latitude">Latitude</label>
+								<input id="latitude" name="latitude" inputmode="text" placeholder="-25.4284" />
+							</div>
+							<div>
+								<label for="longitude">Longitude</label>
+								<input id="longitude" name="longitude" inputmode="text" placeholder="-49.2733" />
+							</div>
+						</div>
+						<label for="reminderDays">Lembrar quem some por quantos dias (0 desliga)</label>
+						<input id="reminderDays" name="reminderDays" type="number" min="0" max="365" />
+					</details>
+
+					<button type="submit" id="save"></button>
+					<div class="error" id="formError" role="alert"></div>
+				</form>
+				<div class="preview">
+					<div class="small">Prévia do cartão</div>
+					<div id="preview"></div>
+				</div>
+			</div>
+			<button class="secondary" id="cancel">Voltar</button>
+		</section>
+
+		<!-- Empresa pronta -->
+		<section class="hidden" id="detail">
+			<h1 id="detailTitle"></h1>
+			<p id="detailStats"></p>
+			<div class="card notice hidden" id="warning" role="status"></div>
+			<div class="cols">
+				<div>
+					<div class="card" id="links"></div>
+					<div class="row">
+						<button id="edit">Editar</button>
+						<button class="danger" id="remove">Excluir</button>
+					</div>
+					<form class="card hidden" id="removeForm">
+						<label for="confirmName">Isso apaga a empresa e os cartões de todos os clientes dela. Para confirmar, digite o nome da empresa.</label>
+						<input id="confirmName" autocomplete="off" required />
+						<button class="danger" type="submit">Excluir para sempre</button>
+						<div class="error" id="removeError" role="alert"></div>
+					</form>
+					<button class="secondary" id="back">Voltar para a lista</button>
+				</div>
+				<div class="preview" id="detailPass"></div>
+			</div>
+		</section>
+	</main>
+
+	<script src="/static/cartao.js"></script>
+	<script>
+		const $ = (id) => document.getElementById(id);
+		const form = $("form");
+		let segments = [];
+		let companies = [];
+		let current = null; // empresa aberta (null = criando)
+		let logo = null; // logo nova, ainda não salva (data URL)
+		let logoTurn = 0;
+
+		function show(id) {
+			for (const s of ["login", "list", "editor", "detail"]) $(s).classList.toggle("hidden", s !== id);
+			$("main").classList.toggle("wide", id !== "login");
+			scrollTo(0, 0);
+		}
+
+		async function api(path, method = "GET", body) {
+			const res = await fetch(`/api/admin${path}`, {
+				method,
+				headers: { "Content-Type": "application/json" },
+				body: body ? JSON.stringify(body) : undefined,
+			});
+			const data = await res.json().catch(() => ({}));
+			if (res.status === 401 && path !== "/login") show("login");
+			if (!res.ok) throw new Error(data.error || "Não deu certo. Tente de novo.");
+			return data;
+		}
+
+		// ---- Login ----
+		$("login").addEventListener("submit", async (e) => {
+			e.preventDefault();
+			$("loginError").textContent = "";
+			try {
+				await api("/login", "POST", { password: $("password").value });
+				$("password").value = "";
+				await loadList();
+			} catch (ex) {
+				$("loginError").textContent = ex.message;
+			}
+		});
+		$("logout").addEventListener("click", async () => {
+			await api("/sair", "POST");
+			show("login");
+		});
+
+		// ---- Lista ----
+		async function loadList() {
+			({ segments, companies } = await api("/empresas"));
+			$("segment").replaceChildren(...segments.map((s) => new Option(s.label, s.id)));
+			const box = $("companies");
+			box.replaceChildren();
+			if (!companies.length) box.textContent = "Nenhuma empresa ainda. Crie a primeira com a logo dela.";
+			for (const c of companies) {
+				const row = document.createElement("div");
+				row.className = "company";
+				row.innerHTML = `<div class="thumb"><img alt="" /></div><div class="info"><b></b><div class="small"></div></div><button class="secondary">Abrir</button>`;
+				row.querySelector(".thumb").style.background = c.colors.card;
+				row.querySelector("img").src = c.logoUrl;
+				row.querySelector("b").textContent = c.name;
+				row.querySelector(".small").textContent = statsText(c);
+				row.querySelector("button").addEventListener("click", () => openDetail(c));
+				box.append(row);
+			}
+			show("list");
+		}
+		const statsText = (c) =>
+			`${c.stats.clientes} clientes · ${c.stats.carimbos} ${c.terms.many} · ${c.stats.premios_resgatados} prêmios resgatados`;
+
+		// ---- Criar e editar ----
+		const randomPin = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+
+		function openEditor(company) {
+			current = company;
+			logo = null;
+			logoTurn++;
+			form.reset();
+			$("logoError").textContent = $("formError").textContent = "";
+			const v = company
+				? { ...company, cardColor: company.colors.card, accentColor: company.colors.accent, pin: "" }
+				: { segment: "barbearia", stampsForReward: 10, cardColor: "#111113", accentColor: "#c6a869", reminderDays: 21, pin: randomPin() };
+			for (const input of form.elements) if (input.name) input.value = v[input.name] ?? "";
+			$("pin").required = !company;
+			$("pinHelp").textContent = company
+				? "Deixe em branco para manter o PIN atual."
+				: "Quem atende usa este PIN para entrar no painel. Anote, porque ele não aparece de novo.";
+			$("editorTitle").textContent = company ? `Editar ${company.name}` : "Novo cartão";
+			$("dropText").textContent = company ? "Trocar a logo" : "Envie a logo da empresa";
+			$("save").textContent = company ? "Salvar" : "Criar cartão";
+			show("editor");
+			preview();
+		}
+
+		function preview() {
+			const hex = $("cardColor").value;
+			const [r, g, b] = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+			const light = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
+			const total = Math.min(Math.max(Number($("stampsForReward").value) || 10, 2), 20);
+			renderPass(
+				$("preview"),
+				{
+					name: $("name").value || "Sua empresa",
+					rewardText: $("rewardText").value || "Prêmio",
+					logoUrl: logo || current?.logoUrl,
+					colors: { card: hex, text: light ? "#111111" : "#ffffff", accent: $("accentColor").value },
+					terms: segments.find((s) => s.id === $("segment").value),
+				},
+				{ name: "Nome do cliente", stamps: Math.floor(total * 0.7), stampsForReward: total, rewardsAvailable: 0 },
+			);
+		}
+		form.addEventListener("input", preview);
+
+		async function useLogo(file) {
+			if (!file) return;
+			const turn = ++logoTurn;
+			$("logoError").textContent = "";
+			if (file.size > 5 * 1024 * 1024) return void ($("logoError").textContent = "A logo é muito grande. O limite é 5 MB.");
+			$("dropText").textContent = "Montando o cartão…";
+			try {
+				const dataUrl = await new Promise((ok, fail) => {
+					const reader = new FileReader();
+					reader.onload = () => ok(reader.result);
+					reader.onerror = () => fail(new Error("Não consegui abrir o arquivo."));
+					reader.readAsDataURL(file);
+				});
+				const res = await api("/logo", "POST", { logo: dataUrl });
+				if (turn !== logoTurn) return; // outra logo foi escolhida enquanto esta carregava
+				logo = res.logo;
+				$("cardColor").value = res.colors.card;
+				$("accentColor").value = res.colors.accent;
+				$("dropText").textContent = "Logo pronta. Clique para trocar";
+				preview();
+			} catch (ex) {
+				if (turn !== logoTurn) return;
+				$("logoError").textContent = ex.message;
+				$("dropText").textContent = "Envie a logo da empresa";
+			}
+		}
+		$("logo").addEventListener("change", (e) => {
+			useLogo(e.target.files[0]);
+			e.target.value = "";
+		});
+		for (const [type, over] of [["dragover", true], ["dragleave", false], ["drop", false]]) {
+			$("drop").addEventListener(type, (e) => {
+				e.preventDefault();
+				$("drop").classList.toggle("over", over);
+				if (type === "drop") useLogo(e.dataTransfer.files[0]);
+			});
+		}
+
+		form.addEventListener("submit", async (e) => {
+			e.preventDefault();
+			$("formError").textContent = "";
+			if (!current && !logo) {
+				$("logoError").textContent = "Envie a logo para criar o cartão.";
+				return $("drop").scrollIntoView({ block: "center" });
+			}
+			$("save").disabled = true;
+			try {
+				const body = { ...Object.fromEntries(new FormData(form)), logo: logo || undefined };
+				const saved = current ? await api(`/empresas/${current.id}`, "PUT", body) : await api("/empresas", "POST", body);
+				openDetail(saved);
+			} catch (ex) {
+				$("formError").textContent = ex.message;
+			} finally {
+				$("save").disabled = false;
+			}
+		});
+
+		// ---- Empresa pronta ----
+		function openDetail(c) {
+			current = c;
+			$("detailTitle").textContent = c.name;
+			$("detailStats").textContent = statsText(c);
+			$("warning").textContent = c.warning || "";
+			$("warning").classList.toggle("hidden", !c.warning);
+			$("removeForm").classList.add("hidden");
+			$("links").replaceChildren(
+				...[
+					["Cadastro do cliente", c.links.signup],
+					[`Painel do ${c.terms.staff} (entra com o PIN)`, c.links.panel],
+					["Etiqueta do balcão para imprimir", c.links.tag],
+				].map(([label, url]) => {
+					const row = document.createElement("div");
+					row.className = "link-row";
+					row.innerHTML = `<div><b></b><br /><a target="_blank" rel="noopener"></a></div><button class="secondary">Copiar</button>`;
+					row.querySelector("b").textContent = label;
+					Object.assign(row.querySelector("a"), { href: url, textContent: url });
+					const copy = row.querySelector("button");
+					copy.addEventListener("click", async () => {
+						await navigator.clipboard.writeText(url);
+						copy.textContent = "Copiado";
+						setTimeout(() => (copy.textContent = "Copiar"), 1500);
+					});
+					return row;
+				}),
+			);
+			renderPass(
+				$("detailPass"),
+				c,
+				{ name: "Nome do cliente", stamps: Math.floor(c.stampsForReward * 0.7), stampsForReward: c.stampsForReward, rewardsAvailable: 0 },
+				`/e/${c.slug}/qr.svg`,
+			);
+			show("detail");
+		}
+		$("removeForm").addEventListener("submit", async (e) => {
+			e.preventDefault();
+			$("removeError").textContent = "";
+			try {
+				await api(`/empresas/${current.id}`, "DELETE", { confirm: $("confirmName").value.trim() });
+				await loadList();
+			} catch (ex) {
+				$("removeError").textContent = ex.message;
+			}
+		});
+		$("remove").addEventListener("click", () => {
+			$("confirmName").value = "";
+			$("removeForm").classList.remove("hidden");
+			$("confirmName").focus();
+		});
+
+		const reload = () => loadList().catch(() => show("login"));
+		$("new").addEventListener("click", () => openEditor(null));
+		$("edit").addEventListener("click", () => openEditor(current));
+		$("cancel").addEventListener("click", () => (current ? openDetail(current) : reload()));
+		$("back").addEventListener("click", reload);
+		reload();
+	</script>
+</body>
+</html>

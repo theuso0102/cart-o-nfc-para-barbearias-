@@ -4,17 +4,18 @@
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 	<meta name="robots" content="noindex" />
-	<title>Painel do barbeiro</title>
+	<title>Painel do {{STAFF}}</title>
+	<link rel="icon" href="{{ICON}}" />
 	<link rel="stylesheet" href="/static/style.css" />
 	<link rel="apple-touch-icon" href="{{ICON}}" />
 	<meta name="theme-color" content="{{BG}}" />
-	<style>:root { --accent: {{ACCENT}}; --bg: {{BG}}; }</style>
+	<style>:root { --accent: {{ACCENT}}; --on-accent: {{ON_ACCENT}}; --bg: {{BG}}; --card-bg: {{CARD}}; --card-fg: {{CARD_TEXT}}; --card-accent: {{CARD_ACCENT}}; }</style>
 </head>
 <body>
 	<main>
-		<img class="logo-top hidden" id="logoTop" alt="" />
+		<img class="logo-top" src="{{LOGO}}" alt="{{SHOP}}" />
 		<div class="brand" id="shop">{{SHOP}}</div>
-		<h1>Painel do barbeiro</h1>
+		<h1>Painel do {{STAFF}}</h1>
 
 		<!-- Login -->
 		<form class="card hidden" id="login">
@@ -65,7 +66,7 @@
 				<div class="stamps" id="cStamps"></div>
 				<div class="small" id="cInfo"></div>
 			</div>
-			<button id="stampBtn">✂ Registrar corte (+1)</button>
+			<button id="stampBtn">Registrar (+1)</button>
 			<button class="secondary hidden" id="redeemBtn">🎁 Resgatar prêmio</button>
 			<div class="row">
 				<a class="btn secondary" id="waBtn" target="_blank" rel="noopener">Enviar link no WhatsApp</a>
@@ -76,10 +77,12 @@
 	</main>
 	<div class="toast hidden" id="toast"></div>
 
+	<script src="/static/cartao.js"></script>
 	<script src="/vendor/html5-qrcode.min.js"></script>
 	<script>
 		const $ = (id) => document.getElementById(id);
-		let shop = {};
+		const base = location.pathname.replace(/\/painel\/?$/, "");
+		let shop;
 		let current = null;
 		let scanner = null;
 
@@ -94,7 +97,7 @@
 			t._h = setTimeout(() => t.classList.add("hidden"), ms);
 		}
 		async function api(path, opts = {}) {
-			const res = await fetch(`/api/painel${path}`, {
+			const res = await fetch(`${base}/api${path}`, {
 				...opts,
 				headers: { "Content-Type": "application/json" },
 				body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -114,7 +117,7 @@
 			const s = await api("/resumo");
 			const on = [s.google && "Google Wallet", s.apple && "Apple Wallet", s.webPush && "avisos no navegador"].filter(Boolean);
 			const warn = on.length ? ` · Ativo: ${on.join(", ")}` : " · Carteiras ainda não configuradas";
-			$("stats").textContent = `${s.clientes} clientes · ${s.cortes} cortes · ${s.premios_resgatados} prêmios resgatados${warn}`;
+			$("stats").textContent = `${s.clientes} clientes · ${s.carimbos} ${shop.terms.many} · ${s.premios_resgatados} prêmios resgatados${warn}`;
 		}
 
 		function renderClient(c) {
@@ -123,20 +126,13 @@
 			$("cName").textContent = c.name;
 			$("cPhone").textContent = fmtPhone(c.phone);
 			$("cCount").textContent = `${c.stamps}/${c.stampsForReward}`;
-			const box = $("cStamps");
-			box.innerHTML = "";
-			for (let i = 0; i < c.stampsForReward; i++) {
-				const s = document.createElement("div");
-				s.className = "stamp" + (i < c.stamps ? " on" : "");
-				s.textContent = "✂";
-				box.appendChild(s);
-			}
+			renderStamps($("cStamps"), c.stamps, c.stampsForReward, shop.terms.icon);
 			const has = c.rewardsAvailable > 0;
 			$("cReward").classList.toggle("hidden", !has);
 			$("cReward").textContent = `${c.rewardsAvailable} prêmio${c.rewardsAvailable > 1 ? "s" : ""}`;
 			$("redeemBtn").classList.toggle("hidden", !has);
 			const last = c.lastVisitAt ? new Date(c.lastVisitAt).toLocaleDateString("pt-BR") : "nunca";
-			$("cInfo").textContent = `Total de cortes: ${c.totalVisits} · Último: ${last}`;
+			$("cInfo").textContent = `Total de ${shop.terms.many}: ${c.totalVisits} · Última visita: ${last}`;
 			const msg = `Olá, ${c.name.split(" ")[0]}! Aqui está seu cartão fidelidade da ${shop.name}: ${c.cardUrl}`;
 			$("waBtn").href = `https://wa.me/55${c.phone.replace(/^55(?=\d{10,11}$)/, "")}?text=${encodeURIComponent(msg)}`;
 		}
@@ -241,29 +237,25 @@
 		// ---- Ações do cliente ----
 		$("stampBtn").addEventListener("click", (e) =>
 			action("carimbo", e.currentTarget, (c) =>
-				c.earnedReward ? "🎉 Cartão completo! Prêmio liberado." : `Corte registrado: ${c.stamps}/${c.stampsForReward}`,
+				c.earnedReward ? "🎉 Cartão completo! Prêmio liberado." : `${shop.terms.done} ${c.stamps}/${c.stampsForReward}`,
 			),
 		);
 		$("redeemBtn").addEventListener("click", (e) => {
 			if (confirm(`Resgatar o prêmio de ${current.name}?`)) action("resgatar", e.currentTarget, () => "Prêmio resgatado.");
 		});
 		$("undoBtn").addEventListener("click", (e) => {
-			if (confirm("Desfazer o último corte registrado?")) action("desfazer", e.currentTarget, (c) => (c.changed ? "Corte desfeito." : "Nada para desfazer."));
+			if (confirm("Desfazer o último registro?")) action("desfazer", e.currentTarget, (c) => (c.changed ? "Registro desfeito." : "Nada para desfazer."));
 		});
 		$("backBtn").addEventListener("click", () => {
 			current = null;
 			loadHome();
 		});
 
-		fetch("/api/loja").then((r) => r.json()).then((s) => {
+		fetch(`${base}/loja`).then((r) => r.json()).then((s) => {
 			shop = s;
-			$("shop").textContent = s.name;
-			if (s.logoUrl) {
-				$("logoTop").src = s.logoUrl;
-				$("logoTop").classList.remove("hidden");
-			}
+			$("stampBtn").textContent = `${s.terms.icon}\uFE0E Registrar ${s.terms.one} (+1)`;
+			loadHome().catch(() => show("login"));
 		});
-		loadHome().catch(() => show("login"));
 	</script>
 </body>
 </html>

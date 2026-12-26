@@ -4,17 +4,18 @@
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 	<title>Cartão fidelidade · {{SHOP}}</title>
+	<link rel="icon" href="{{ICON}}" />
 	<link rel="stylesheet" href="/static/style.css" />
 	<link rel="apple-touch-icon" href="{{ICON}}" />
 	<meta name="theme-color" content="{{BG}}" />
-	<style>:root { --accent: {{ACCENT}}; --bg: {{BG}}; }</style>
+	<style>:root { --accent: {{ACCENT}}; --on-accent: {{ON_ACCENT}}; --bg: {{BG}}; --card-bg: {{CARD}}; --card-fg: {{CARD_TEXT}}; --card-accent: {{CARD_ACCENT}}; }</style>
 </head>
 <body>
 	<main>
-		<img class="logo-top hidden" id="logoTop" alt="" />
+		<img class="logo-top" src="{{LOGO}}" alt="{{SHOP}}" />
 		<div class="brand" id="shop">{{SHOP}}</div>
 		<h1>Seu cartão fidelidade</h1>
-		<p id="pitch">Junte cortes e ganhe prêmio. O cartão fica na carteira do seu celular.</p>
+		<p id="pitch">O cartão fica na carteira do seu celular.</p>
 
 		<form class="card" id="form" autocomplete="on">
 			<label for="name">Seu nome</label>
@@ -27,16 +28,21 @@
 		<p class="small">Usamos seu nome e telefone só para o cartão fidelidade.</p>
 	</main>
 	<script>
-		fetch("/api/loja").then((r) => r.json()).then((s) => {
-			document.getElementById("shop").textContent = s.name;
-			if (s.logoUrl) {
-				const l = document.getElementById("logoTop");
-				l.src = s.logoUrl;
-				l.classList.remove("hidden");
-			}
-			document.title = `Cartão fidelidade · ${s.name}`;
+		const base = location.pathname.replace(/\/$/, "");
+		const slot = `cartao:${base}`;
+
+		// Quem já tem cartão neste celular vai direto para ele (é o que acontece ao encostar na etiqueta de novo).
+		const saved = localStorage.getItem(slot);
+		if (saved) {
+			fetch(`/cartao/${saved}/dados`).then((r) => {
+				if (r.ok) location.replace(`/cartao/${saved}`);
+				else if (r.status === 404) localStorage.removeItem(slot);
+			});
+		}
+
+		fetch(`${base}/loja`).then((r) => r.json()).then((s) => {
 			document.getElementById("pitch").textContent =
-				`A cada ${s.stampsForReward} cortes você ganha: ${s.rewardText}. O cartão fica na carteira do seu celular.`;
+				`A cada ${s.stampsForReward} ${s.terms.many} você ganha: ${s.rewardText}. O cartão fica na carteira do seu celular.`;
 		});
 
 		const phone = document.getElementById("phone");
@@ -53,13 +59,14 @@
 			err.textContent = "";
 			btn.disabled = true;
 			try {
-				const res = await fetch("/api/cadastro", {
+				const res = await fetch(`${base}/cadastro`, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ name: e.target.name.value, phone: phone.value }),
 				});
 				const data = await res.json();
 				if (!res.ok) throw new Error(data.error || "Não deu certo. Tente de novo.");
+				localStorage.setItem(slot, data.serial);
 				location.href = `/cartao/${data.serial}`;
 			} catch (ex) {
 				err.textContent = ex.message;

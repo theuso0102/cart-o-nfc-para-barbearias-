@@ -1,4 +1,4 @@
-// Service worker do cartão web: recebe os avisos (corte registrado, lembretes).
+// Service worker do cartão web: recebe os avisos (carimbo registrado, lembretes).
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
@@ -12,7 +12,7 @@ self.addEventListener("push", (event) => {
 	event.waitUntil(
 		self.registration.showNotification(data.title || "Cartão fidelidade", {
 			body: data.body || "",
-			icon: "/static/logo-google.png",
+			icon: data.icon,
 			data: { url: data.url || "/" },
 		}),
 	);

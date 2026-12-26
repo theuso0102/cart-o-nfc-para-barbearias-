@@ -13,10 +13,39 @@ export function openDb(file = config.dbPath) {
 		PRAGMA journal_mode = WAL;
 		PRAGMA foreign_keys = ON;
 
+		CREATE TABLE IF NOT EXISTS companies (
+			id                INTEGER PRIMARY KEY AUTOINCREMENT,
+			slug              TEXT NOT NULL UNIQUE,
+			name              TEXT NOT NULL,
+			segment           TEXT NOT NULL,
+			stamps_for_reward INTEGER NOT NULL,
+			reward_text       TEXT NOT NULL,
+			card_color        TEXT NOT NULL,
+			accent_color      TEXT NOT NULL,
+			address           TEXT NOT NULL DEFAULT '',
+			phone             TEXT NOT NULL DEFAULT '',
+			instagram         TEXT NOT NULL DEFAULT '',
+			latitude          REAL,
+			longitude         REAL,
+			reminder_days     INTEGER NOT NULL DEFAULT 21,
+			pin_hash          TEXT NOT NULL,
+			created_at        TEXT NOT NULL,
+			updated_at        TEXT NOT NULL
+		);
+
+		-- Logo da empresa já nos tamanhos do site e das carteiras.
+		CREATE TABLE IF NOT EXISTS company_images (
+			company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+			name       TEXT NOT NULL,
+			data       BLOB NOT NULL,
+			PRIMARY KEY (company_id, name)
+		);
+
 		CREATE TABLE IF NOT EXISTS clients (
 			serial            TEXT PRIMARY KEY,
+			company_id        INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
 			name              TEXT NOT NULL,
-			phone             TEXT NOT NULL UNIQUE,
+			phone             TEXT NOT NULL,
 			auth_token        TEXT NOT NULL,
 			stamps            INTEGER NOT NULL DEFAULT 0,
 			rewards_available INTEGER NOT NULL DEFAULT 0,
@@ -26,7 +55,8 @@ export function openDb(file = config.dbPath) {
 			last_reminder_at  TEXT,
 			message           TEXT,
 			created_at        TEXT NOT NULL,
-			updated_at        TEXT NOT NULL
+			updated_at        TEXT NOT NULL,
+			UNIQUE (company_id, phone)
 		);
 
 		CREATE TABLE IF NOT EXISTS events (
@@ -63,13 +93,99 @@ export function normalizePhone(phone) {
 	return String(phone || "").replace(/\D/g, "");
 }
 
-export function createClient({ name, phone }) {
+// ---- Empresas ----
+
+const COMPANY_FIELDS = [
+	"name", "segment", "stamps_for_reward", "reward_text", "card_color", "accent_color",
+	"address", "phone", "instagram", "latitude", "longitude", "reminder_days", "pin_hash",
+];
+
+function transaction(fn) {
+	db.exec("BEGIN");
+	try {
+		const result = fn();
+		db.exec("COMMIT");
+		return result;
+	} catch (e) {
+		db.exec("ROLLBACK");
+		throw e;
+	}
+}
+
+function freeSlug(name) {
+	const base =
+		name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "empresa";
+	let slug = base;
+	for (let i = 2; getCompanyBySlug(slug); i++) slug = `${base}-${i}`;
+	return slug;
+}
+
+function saveImages(companyId, images) {
+	const insert = db.prepare("INSERT OR REPLACE INTO company_images (company_id, name, data) VALUES (?, ?, ?)");
+	for (const [name, data] of Object.entries(images)) insert.run(companyId, name, data);
+}
+
+export function createCompany(fields, images) {
+	return transaction(() => {
+		const t = now();
+		const { lastInsertRowid } = db
+			.prepare(
+				`INSERT INTO companies (slug, ${COMPANY_FIELDS.join(", ")}, created_at, updated_at)
+				 VALUES (?, ${COMPANY_FIELDS.map(() => "?").join(", ")}, ?, ?)`,
+			)
+			.run(freeSlug(fields.name), ...COMPANY_FIELDS.map((f) => fields[f]), t, t);
+		saveImages(lastInsertRowid, images);
+		return getCompany(lastInsertRowid);
+	});
+}
+
+/** Atualiza a empresa. O endereço (slug) não muda, para não quebrar as etiquetas já impressas. */
+export function updateCompany(id, fields, images) {
+	return transaction(() => {
+		const t = now();
+		db.prepare(`UPDATE companies SET ${COMPANY_FIELDS.map((f) => `${f} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).run(
+			...COMPANY_FIELDS.map((f) => fields[f]),
+			t,
+			id,
+		);
+		if (images) saveImages(id, images);
+		// Marca os cartões como alterados, para a Apple Wallet baixar o visual novo.
+		db.prepare("UPDATE clients SET updated_at = ? WHERE company_id = ?").run(t, id);
+		return getCompany(id);
+	});
+}
+
+export function deleteCompany(id) {
+	db.prepare("DELETE FROM companies WHERE id = ?").run(id);
+}
+
+export function getCompany(id) {
+	return db.prepare("SELECT * FROM companies WHERE id = ?").get(id);
+}
+
+export function getCompanyBySlug(slug) {
+	return db.prepare("SELECT * FROM companies WHERE slug = ?").get(slug);
+}
+
+export function listCompanies() {
+	return db.prepare("SELECT * FROM companies ORDER BY created_at DESC, id DESC").all();
+}
+
+export function getImage(companyId, name) {
+	const row = db.prepare("SELECT data FROM company_images WHERE company_id = ? AND name = ?").get(companyId, name);
+	return row && Buffer.from(row.data);
+}
+
+// ---- Clientes ----
+
+export function createClient(companyId, { name, phone }) {
 	const serial = crypto.randomUUID();
 	const t = now();
 	db.prepare(
-		`INSERT INTO clients (serial, name, phone, auth_token, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-	).run(serial, name.trim(), normalizePhone(phone), crypto.randomBytes(24).toString("hex"), t, t);
+		`INSERT INTO clients (serial, company_id, name, phone, auth_token, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	).run(serial, companyId, name.trim(), normalizePhone(phone), crypto.randomBytes(24).toString("hex"), t, t);
 	return getClient(serial);
 }
 
@@ -77,34 +193,34 @@ export function getClient(serial) {
 	return db.prepare("SELECT * FROM clients WHERE serial = ?").get(serial);
 }
 
-export function getClientByPhone(phone) {
-	return db.prepare("SELECT * FROM clients WHERE phone = ?").get(normalizePhone(phone));
+export function getClientByPhone(companyId, phone) {
+	return db.prepare("SELECT * FROM clients WHERE company_id = ? AND phone = ?").get(companyId, normalizePhone(phone));
 }
 
-export function searchClients(q) {
+export function searchClients(companyId, q) {
 	const digits = normalizePhone(q);
 	const like = `%${String(q).trim()}%`;
 	return db
 		.prepare(
 			`SELECT * FROM clients
-			 WHERE name LIKE ? ${digits ? "OR phone LIKE ?" : ""}
+			 WHERE company_id = ? AND (name LIKE ? ${digits ? "OR phone LIKE ?" : ""})
 			 ORDER BY updated_at DESC LIMIT 20`,
 		)
-		.all(...(digits ? [like, `%${digits}%`] : [like]));
+		.all(...(digits ? [companyId, like, `%${digits}%`] : [companyId, like]));
 }
 
 function logEvent(serial, type) {
 	db.prepare("INSERT INTO events (serial, type, created_at) VALUES (?, ?, ?)").run(serial, type, now());
 }
 
-/** Soma um corte. Ao completar o cartão, gera um prêmio e zera os carimbos. */
+/** Soma um carimbo. Ao completar o cartão, gera um prêmio e zera os carimbos. */
 export function addStamp(serial) {
 	const c = getClient(serial);
 	if (!c) return null;
 	let stamps = c.stamps + 1;
 	let rewards = c.rewards_available;
 	let earnedReward = false;
-	if (stamps >= config.shop.stampsForReward) {
+	if (stamps >= getCompany(c.company_id).stamps_for_reward) {
 		stamps = 0;
 		rewards += 1;
 		earnedReward = true;
@@ -118,7 +234,7 @@ export function addStamp(serial) {
 	return { client: getClient(serial), earnedReward };
 }
 
-/** Desfaz o último carimbo (caso o barbeiro toque sem querer). */
+/** Desfaz o último carimbo (caso o atendente toque sem querer). */
 export function undoStamp(serial) {
 	const c = getClient(serial);
 	if (!c) return null;
@@ -126,7 +242,7 @@ export function undoStamp(serial) {
 	if (stamps > 0) stamps -= 1;
 	else if (rewards > 0) {
 		rewards -= 1;
-		stamps = config.shop.stampsForReward - 1;
+		stamps = getCompany(c.company_id).stamps_for_reward - 1;
 	} else return { client: c, changed: false };
 	db.prepare(
 		`UPDATE clients SET stamps = ?, rewards_available = ?, total_visits = MAX(total_visits - 1, 0),
@@ -148,15 +264,15 @@ export function redeemReward(serial) {
 	return { client: getClient(serial), redeemed: true };
 }
 
-/** Clientes sem corte há `days` dias que ainda não receberam lembrete desde a última visita. */
-export function clientsDueForReminder(days) {
+/** Clientes da empresa sem visita há `days` dias que ainda não receberam lembrete desde a última visita. */
+export function clientsDueForReminder(companyId, days) {
 	const cutoff = new Date(Date.now() - days * 86400_000).toISOString();
 	return db
 		.prepare(
 			`SELECT * FROM clients
-			 WHERE last_visit_at IS NOT NULL AND last_visit_at < ? AND last_reminder_at IS NULL`,
+			 WHERE company_id = ? AND last_visit_at IS NOT NULL AND last_visit_at < ? AND last_reminder_at IS NULL`,
 		)
-		.all(cutoff);
+		.all(companyId, cutoff);
 }
 
 export function setReminder(serial, message) {
@@ -227,15 +343,15 @@ export function removeWebPush(endpoint) {
 	db.prepare("DELETE FROM web_push_subscriptions WHERE endpoint = ?").run(endpoint);
 }
 
-export function stats() {
+export function stats(companyId) {
 	return db
 		.prepare(
 			`SELECT COUNT(*) AS clientes,
-			        COALESCE(SUM(total_visits), 0) AS cortes,
+			        COALESCE(SUM(total_visits), 0) AS carimbos,
 			        COALESCE(SUM(rewards_redeemed), 0) AS premios_resgatados
-			 FROM clients`,
+			 FROM clients WHERE company_id = ?`,
 		)
-		.get();
+		.get(companyId);
 }
 
 /** Acesso direto ao banco (scripts e testes). */

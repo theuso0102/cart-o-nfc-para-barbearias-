@@ -1,11 +1,10 @@
 import fs from "node:fs";
-import path from "node:path";
 import http2 from "node:http2";
 import { PKPass } from "passkit-generator";
-import { config, ROOT } from "./config.js";
+import { config } from "./config.js";
 import * as db from "./db.js";
-
-const ASSETS = path.join(ROOT, "assets", "pass");
+import { textOn } from "./branding.js";
+import { termsFor } from "./segments.js";
 
 let certificates;
 function loadCertificates() {
@@ -21,39 +20,38 @@ function loadCertificates() {
 	return certificates;
 }
 
-function loadImages() {
+function loadImages(company) {
 	const files = {};
-	for (const f of fs.readdirSync(ASSETS)) {
-		if (f.endsWith(".png")) files[f] = fs.readFileSync(path.join(ASSETS, f));
+	for (const n of ["icon", "icon@2x", "icon@3x", "logo", "logo@2x", "logo@3x"]) {
+		files[`${n}.png`] = db.getImage(company.id, `passe-${n}.png`);
 	}
 	return files;
 }
 
-export function rewardLabel(client) {
+export function rewardLabel(client, company) {
 	const n = client.rewards_available;
-	if (n === 0) return config.shop.rewardText;
-	return n === 1 ? `${config.shop.rewardText} liberado!` : `${n}x ${config.shop.rewardText} liberados!`;
+	if (n === 0) return company.reward_text;
+	return n === 1 ? `${company.reward_text} liberado!` : `${n}x ${company.reward_text} liberados!`;
 }
 
-export function stampsLabel(client) {
-	return `${client.stamps} de ${config.shop.stampsForReward}`;
+export function stampsLabel(client, company) {
+	return `${client.stamps} de ${company.stamps_for_reward}`;
 }
 
 /** Monta o pass.json do cliente (exportado para testes). */
-export function passJson(client) {
-	const s = config.shop;
+export function passJson(client, company) {
 	const a = config.apple;
 	const json = {
 		formatVersion: 1,
 		passTypeIdentifier: a.passTypeIdentifier,
 		teamIdentifier: a.teamIdentifier,
 		serialNumber: client.serial,
-		organizationName: s.name,
-		description: `Cartão fidelidade ${s.name}`,
-		logoText: s.name,
-		backgroundColor: s.backgroundColor,
-		foregroundColor: s.foregroundColor,
-		labelColor: s.labelColor,
+		organizationName: company.name,
+		description: `Cartão fidelidade ${company.name}`,
+		// A logo já traz o nome, por isso o passe não usa logoText.
+		backgroundColor: company.card_color,
+		foregroundColor: textOn(company.card_color),
+		labelColor: company.accent_color,
 		sharingProhibited: true,
 	};
 	// A Apple só aceita web service em HTTPS. Sem ele o passe funciona, mas não se atualiza sozinho.
@@ -64,10 +62,10 @@ export function passJson(client) {
 	return json;
 }
 
-export function buildPass(client) {
-	const s = config.shop;
+export function buildPass(client, company) {
+	const t = termsFor(company);
 	const pass = new PKPass(
-		{ ...loadImages(), "pass.json": Buffer.from(JSON.stringify(passJson(client))) },
+		{ ...loadImages(company), "pass.json": Buffer.from(JSON.stringify(passJson(client, company))) },
 		loadCertificates(),
 	);
 	pass.type = "storeCard";
@@ -75,50 +73,50 @@ export function buildPass(client) {
 	pass.headerFields.push({
 		key: "faltam",
 		label: "FALTAM",
-		value: String(s.stampsForReward - client.stamps),
+		value: String(Math.max(company.stamps_for_reward - client.stamps, 1)),
 	});
 	pass.primaryFields.push({
-		key: "cortes",
-		label: "CORTES",
-		value: stampsLabel(client),
-		changeMessage: "Corte registrado! Agora você tem %@.",
+		key: "carimbos",
+		label: t.many.toUpperCase(),
+		value: stampsLabel(client, company),
+		changeMessage: `${t.done} Agora você tem %@.`,
 	});
 	pass.secondaryFields.push({ key: "cliente", label: "CLIENTE", value: client.name });
 	pass.secondaryFields.push({
 		key: "premio",
 		label: "PRÊMIO",
-		value: rewardLabel(client),
+		value: rewardLabel(client, company),
 		changeMessage: "%@",
 	});
 
 	pass.backFields.push({
 		key: "mensagem",
-		label: "Recado da barbearia",
-		value: client.message || `Junte ${s.stampsForReward} cortes e ganhe: ${s.rewardText}.`,
+		label: "Recado",
+		value: client.message || `Junte ${company.stamps_for_reward} ${t.many} e ganhe: ${company.reward_text}.`,
 		changeMessage: "%@",
 	});
-	pass.backFields.push({ key: "visitas", label: "Total de cortes", value: String(client.total_visits) });
-	if (s.address) pass.backFields.push({ key: "endereco", label: "Endereço", value: s.address });
-	if (s.phone) pass.backFields.push({ key: "telefone", label: "Telefone / WhatsApp", value: s.phone });
-	if (s.instagram) pass.backFields.push({ key: "instagram", label: "Instagram", value: s.instagram });
+	pass.backFields.push({ key: "visitas", label: `Total de ${t.many}`, value: String(client.total_visits) });
+	if (company.address) pass.backFields.push({ key: "endereco", label: "Endereço", value: company.address });
+	if (company.phone) pass.backFields.push({ key: "telefone", label: "Telefone / WhatsApp", value: company.phone });
+	if (company.instagram) pass.backFields.push({ key: "instagram", label: "Instagram", value: company.instagram });
 	pass.backFields.push({
 		key: "regras",
 		label: "Como funciona",
-		value: `Mostre o QR code ao barbeiro a cada corte. Com ${s.stampsForReward} cortes você ganha: ${s.rewardText}.`,
+		value: `Mostre o QR code ao ${t.staff} a cada ${t.one}. Com ${company.stamps_for_reward} ${t.many} você ganha: ${company.reward_text}.`,
 	});
 
 	pass.setBarcodes({
 		message: client.serial,
 		format: "PKBarcodeFormatQR",
 		messageEncoding: "iso-8859-1",
-		altText: "Mostre ao barbeiro",
+		altText: `Mostre ao ${t.staff}`,
 	});
 
-	if (s.latitude !== undefined && s.longitude !== undefined) {
+	if (company.latitude !== null && company.longitude !== null) {
 		pass.setLocations({
-			latitude: s.latitude,
-			longitude: s.longitude,
-			relevantText: s.nearbyText,
+			latitude: company.latitude,
+			longitude: company.longitude,
+			relevantText: "Você está perto. Passe aqui e junte mais um carimbo!",
 			maxDistance: 300,
 		});
 	}

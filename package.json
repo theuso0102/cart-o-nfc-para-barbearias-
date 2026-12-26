@@ -1,15 +1,15 @@
 {
   "name": "cartao-fidelidade",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "description": "Gerador de cartões fidelidade digitais: envie a logo da empresa e o cartão sai pronto",
+  "main": "src/server.js",
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
-    "imagens": "node scripts/gerar-imagens.js",
-    "google:classe": "node scripts/google-criar-classe.js",
-    "chaves-avisos": "node scripts/gerar-chaves-avisos.js"
+    "chaves-avisos": "node scripts/gerar-chaves-avisos.js",
+    "exemplo": "node --disable-warning=ExperimentalWarning scripts/exemplo.js",
+    "google:programas": "node --disable-warning=ExperimentalWarning scripts/google-programas.js"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +21,7 @@
     "jsonwebtoken": "^9.0.3",
     "passkit-generator": "^3.7.1",
     "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
     "web-push": "^4.0.0"
   },
   "type": "module",

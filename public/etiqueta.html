@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<meta name="robots" content="noindex" />
+	<title>Etiqueta do balcão · {{SHOP}}</title>
+	<link rel="icon" href="{{ICON}}" />
+	<link rel="stylesheet" href="/static/style.css" />
+	<style>
+		:root { --accent: {{ACCENT}}; --on-accent: {{ON_ACCENT}}; --bg: {{BG}}; --card-bg: {{CARD}}; --card-fg: {{CARD_TEXT}}; --card-accent: {{CARD_ACCENT}}; }
+		@page { size: 100mm 150mm; margin: 0; }
+		.tag {
+			width: 100mm; height: 150mm; margin: 0 auto; padding: 9mm 8mm; position: relative;
+			display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center;
+			background: var(--card-bg); color: var(--card-fg); outline: 1px solid var(--line); print-color-adjust: exact; -webkit-print-color-adjust: exact;
+		}
+		.tag::before { content: ""; position: absolute; inset: 3mm; border: .5mm solid var(--card-accent); border-radius: 4mm; }
+		.tag .logo { max-width: 62mm; max-height: 34mm; }
+		.tag h1 { font-size: 7.6mm; line-height: 1.15; margin: 0; }
+		.tag h1 b { color: var(--card-accent); display: block; }
+		.tag p { color: inherit; opacity: .8; font-size: 3.8mm; margin: 1.5mm 0 0; }
+		.tap { width: 27mm; height: 27mm; border: .7mm dashed var(--card-accent); border-radius: 50%; display: grid; place-items: center; color: var(--card-accent); }
+		.tap svg { width: 15mm; }
+		.scan { display: flex; align-items: center; gap: 5mm; text-align: left; font-size: 3.8mm; line-height: 1.4; }
+		.scan img { width: 27mm; background: #fff; border-radius: 2mm; padding: 1mm; }
+		.scan b { color: var(--card-accent); }
+		.help { max-width: 100mm; margin: 20px auto 0; }
+		@media print { .tag { outline: 0; } body { padding: 0; display: block; } .help { display: none; } main { max-width: none; } }
+	</style>
+</head>
+<body>
+	<main>
+		<div class="tag">
+			<img class="logo" src="{{LOGO}}" alt="{{SHOP}}" />
+			<div>
+				<h1>Encoste o celular <b>aqui</b></h1>
+				<p>e ganhe seu cartão fidelidade</p>
+			</div>
+			<div class="tap">
+				<svg viewBox="0 0 48 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><rect x="4" y="3" width="20" height="34" rx="4"/><path d="M30 14c2.5 4 2.5 8 0 12M36 10c4 6.5 4 13.5 0 20M42 6c5.5 9 5.5 19 0 28"/></svg>
+			</div>
+			<div class="scan">
+				<img alt="QR code do cadastro" id="qr" />
+				<div>ou aponte a câmera<br />A cada <b id="n"></b><br />você ganha <b id="r"></b></div>
+			</div>
+		</div>
+		<div class="help">
+			<button onclick="print()">Imprimir ou salvar em PDF</button>
+			<p class="small" style="margin-top: 12px">Tamanho: 10 × 15 cm. Cole a etiqueta NFC atrás do círculo e grave nela este link: <b id="link"></b></p>
+		</div>
+	</main>
+	<script>
+		const base = location.pathname.replace(/\/etiqueta\/?$/, "");
+		document.getElementById("qr").src = `${base}/qr.svg`;
+		document.getElementById("link").textContent = location.origin + base;
+		fetch(`${base}/loja`).then((r) => r.json()).then((s) => {
+			document.getElementById("n").textContent = `${s.stampsForReward} ${s.terms.many}`;
+			document.getElementById("r").textContent = s.rewardText;
+		});
+	</script>
+</body>
+</html>
